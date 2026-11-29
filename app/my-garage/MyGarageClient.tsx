@@ -180,6 +180,7 @@ export default function MyGarageClient() {
   const tsumiCount = items.filter((i) => i.status === '積み').length;
   const makingCount = items.filter((i) => i.status === '制作中').length;
   const completeCount = items.filter((i) => i.status === '完成').length;
+  const noImageItems = items.filter((i) => !i.imageUrl);
 
   // 絞り込み
   const filteredItems = items.filter((item) => {
@@ -297,9 +298,9 @@ export default function MyGarageClient() {
 
             <div className="bg-[#0F172A]/80 border border-white/5 rounded-xl p-3.5 text-left">
               <p className="text-[11px] text-gray-400 leading-relaxed">
-                ※Androidアプリで登録したデータを表示・編集するには、先にアプリ内のプロフィール設定から
-                <strong className="text-gray-200">「データをGoogleにバックアップ」</strong>
-                で同じGoogleアカウントを連携してください。
+                ※アプリで登録したデータを表示・編集するには、先にアプリ内のプロフィール設定から
+                <strong className="text-gray-200">「バックアップ連携」</strong>
+                で同じアカウントを連携してください。
               </p>
             </div>
           </div>
@@ -376,6 +377,27 @@ export default function MyGarageClient() {
               </div>
             </div>
 
+            {/* 写真未登録キットがある場合のギャラリー掲載促進バナー */}
+            {!loadingItems && noImageItems.length > 0 && (
+              <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <p className="text-xs sm:text-sm font-bold text-amber-300 flex items-center gap-1.5">
+                    <span>写真未登録のキットが {noImageItems.length} 件あります</span>
+                  </p>
+                  <p className="text-xs text-gray-300 leading-relaxed">
+                    積みプラの箱写真や制作途中の写真を1枚でも登録すると、トップページの「みんなのギャラリー」に自動掲載されます。
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditingItem(noImageItems[0])}
+                  className="self-start sm:self-center flex-shrink-0 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs transition cursor-pointer shadow"
+                >
+                  写真を追加する
+                </button>
+              </div>
+            )}
+
             {/* 検索 & ステータスフィルター */}
             <div className="flex flex-col sm:flex-row gap-3">
               <input
@@ -414,7 +436,7 @@ export default function MyGarageClient() {
                   表示するキットがありません
                 </p>
                 <p className="text-xs text-gray-400">
-                  右上の「＋ 手動・過去作を追加」から登録するか、AndroidアプリでGoogleバックアップ連携を行ってください。
+                  右上の「＋ 手動・過去作を追加」から登録するか、アプリでアカウント連携を行ってください。
                 </p>
               </div>
             ) : (
@@ -436,8 +458,30 @@ export default function MyGarageClient() {
                           className="object-cover group-hover:scale-105 transition duration-300"
                         />
                       ) : (
-                        <div className="w-full h-full flex items-center justify-center text-xs text-gray-600">
-                          NO IMAGE
+                        <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 px-3 text-center text-gray-400 group-hover:text-amber-400 transition-colors">
+                          <svg
+                            className="w-7 h-7 opacity-75"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth={1.75}
+                            viewBox="0 0 24 24"
+                          >
+                            <path
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              d="M6.827 6.175A2.31 2.31 0 015.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 00-1.134-.175 2.31 2.31 0 01-1.64-1.055l-.822-1.316a2.192 2.192 0 00-1.736-1.039 48.774 48.774 0 00-5.232 0 2.192 2.192 0 00-1.736 1.039l-.821 1.316z"
+                            />
+                            <path
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              d="M16.5 12.75a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0zM18.75 10.5h.008v.008h-.008V10.5z"
+                            />
+                          </svg>
+                          <span className="text-[11px] font-bold leading-tight">
+                            写真を追加して
+                            <br />
+                            ギャラリーに掲載
+                          </span>
                         </div>
                       )}
 

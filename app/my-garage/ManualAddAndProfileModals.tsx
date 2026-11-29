@@ -318,6 +318,15 @@ export function ManualAddModal({
             </div>
           </div>
 
+          <div className="bg-[#0F172A]/80 border border-amber-500/25 rounded-xl p-3 text-[11px] text-gray-300 leading-relaxed">
+            <p className="font-bold text-amber-300 mb-0.5">
+              写真の追加とギャラリー掲載について
+            </p>
+            <p>
+              登録後、ガレージ一覧のカードをクリックすると写真（最大10枚）や塗料メモを追加できます。写真を1枚以上登録すると、トップページの「みんなのギャラリー」にも自動公開されます。
+            </p>
+          </div>
+
           <div className="flex justify-end gap-2 pt-3 border-t border-white/10">
             <button
               type="button"

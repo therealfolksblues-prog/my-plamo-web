@@ -332,8 +332,8 @@ export default function ItemEditModal({
 
         <form onSubmit={handleSave} className="p-6 space-y-6 max-h-[82vh] overflow-y-auto">
           <div className="space-y-3">
-            <div className="aspect-video w-full bg-[#0F172A] border border-white/10 rounded-xl overflow-hidden relative flex items-center justify-center">
-              {mainImageUrl ? (
+            {mainImageUrl ? (
+              <div className="aspect-video w-full bg-[#0F172A] border border-white/10 rounded-xl overflow-hidden relative flex items-center justify-center">
                 <Image
                   src={mainImageUrl}
                   alt={name || '作品画像'}
@@ -341,10 +341,43 @@ export default function ItemEditModal({
                   unoptimized={true}
                   className="object-contain"
                 />
-              ) : (
-                <span className="text-xs text-gray-500">画像が登録されていません</span>
-              )}
-            </div>
+              </div>
+            ) : (
+              <label className="aspect-video w-full bg-[#0F172A] border-2 border-dashed border-amber-500/40 hover:border-amber-400 rounded-xl overflow-hidden flex flex-col items-center justify-center gap-2 px-4 text-center cursor-pointer transition group">
+                <svg
+                  className="w-8 h-8 text-amber-400/80 group-hover:text-amber-400 transition"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={1.75}
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M6.827 6.175A2.31 2.31 0 015.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 00-1.134-.175 2.31 2.31 0 01-1.64-1.055l-.822-1.316a2.192 2.192 0 00-1.736-1.039 48.774 48.774 0 00-5.232 0 2.192 2.192 0 00-1.736 1.039l-.821 1.316z"
+                  />
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M16.5 12.75a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0zM18.75 10.5h.008v.008h-.008V10.5z"
+                  />
+                </svg>
+                <span className="text-xs sm:text-sm font-bold text-amber-300 group-hover:text-amber-200">
+                  {uploadingPhotos ? 'アップロード中...' : 'クリックして写真をアップロード'}
+                </span>
+                <span className="text-[11px] text-gray-400">
+                  箱だけの写真や仮組み状態でもOKです
+                </span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  disabled={uploadingPhotos || photoUrls.length >= 10}
+                  onChange={handleUploadPhotos}
+                  className="hidden"
+                />
+              </label>
+            )}
 
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold text-gray-300">
@@ -366,6 +399,16 @@ export default function ItemEditModal({
                 />
               </label>
             </div>
+
+            {photoUrls.length === 0 ? (
+              <p className="text-[11px] text-amber-300/90 bg-amber-500/10 border border-amber-500/25 rounded-lg px-3 py-2 leading-relaxed">
+                ※ 写真を1枚以上登録すると、トップページの「みんなのギャラリー」に作品が自動公開されます（積みプラの箱写真でもOKです）。
+              </p>
+            ) : (
+              <p className="text-[11px] text-gray-400">
+                ※ 写真が登録されているため、公開設定がオンの場合はトップページのギャラリーに掲載されます。
+              </p>
+            )}
 
             {photoUrls.length > 0 && (
               <div className="flex gap-2.5 overflow-x-auto py-1">
@@ -570,7 +613,7 @@ export default function ItemEditModal({
               <div>
                 <p className="text-sm font-bold text-white">Webポートフォリオに公開する</p>
                 <p className="text-[11px] text-gray-400">
-                  オフにすると、公開ガレージ一覧に表示されなくなります
+                  オフにすると、公開ガレージ一覧に表示されなくなります（写真を1枚以上登録するとトップページにも掲載されます）
                 </p>
               </div>
               <input
