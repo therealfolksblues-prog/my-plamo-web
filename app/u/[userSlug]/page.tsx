@@ -7,6 +7,7 @@ import { getFirestore, collection, query, where, getDocs, limit } from 'firebase
 import Image from 'next/image';
 import Link from 'next/link';
 import PortfolioGallery, { SerializedGarageItem } from './PortfolioGallery';
+import FollowButton from '@/components/FollowButton';
 import {
   HeaderAppDownloadButton,
   AppDownloadBanner,
@@ -141,8 +142,8 @@ export default async function UserProfilePage({ params }: PageProps) {
           <Link
             href="/my-garage"
             className="text-xs font-semibold text-gray-300 hover:text-amber-400 transition"
->
-             マイガレージ管理画面
+          >
+            マイガレージ管理画面
           </Link>
           <HeaderAppDownloadButton />
         </div>
@@ -173,6 +174,11 @@ export default async function UserProfilePage({ params }: PageProps) {
           <p className="text-amber-400 text-sm font-mono mt-1">
             @{userData.userSlug}
           </p>
+
+          {/* フォローボタン＆フォロワー数 */}
+          <div className="mt-4">
+            <FollowButton targetUid={userId} />
+          </div>
 
           {userData.bio && (
             <p className="text-gray-300 text-sm mt-4 max-w-lg leading-relaxed whitespace-pre-wrap">
