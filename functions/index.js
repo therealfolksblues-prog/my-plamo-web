@@ -1,0 +1,289 @@
+const { onDocumentCreated, onDocumentWritten } = require("firebase-functions/v2/firestore");
+const { setGlobalOptions } = require("firebase-functions/v2");
+const { initializeApp, getApps } = require("firebase-admin/app");
+const { getFirestore, FieldValue } = require("firebase-admin/firestore");
+
+// 東京リージョン（asia-northeast1）を指定
+setGlobalOptions({ region: "asia-northeast1" });
+
+if (getApps().length === 0) {
+  initializeApp();
+}
+const db = getFirestore();
+
+// ▼ 現在お使いの Discord Webhook URL（または GAS の Web アプリ URL）に書き換えてください
+const WEBHOOK_URL = "https://discord.com/api/webhooks/1577294404488527882/uzYWdQSB02HErU8MjWbQvDUzg4JljovietUgPJCPPVevMy6Zq0TcR6aWTPLYmv9qsf_ns";
+
+// 5種類のリアクション種別ごとの通知メッセージ定義（既存フィールド名・短縮キー両対応）
+const REACTION_LABELS = {
+  likesCount: "が「いいね！」しました",
+  like: "が「いいね！」しました",
+  reactPaint: "が🎨「塗装・仕上げが素敵」とリアクションしました",
+  paint: "が🎨「塗装・仕上げが素敵」とリアクションしました",
+  reactColor: "が✨「カラーリング最高」とリアクションしました",
+  color: "が✨「カラーリング最高」とリアクションしました",
+  reactDetail: "が🛠️「工作・ディテール凄い」とリアクションしました",
+  build: "が🛠️「工作・ディテール凄い」とリアクションしました",
+  reactCheer: "が🔥「このキット好き / 応援！」とリアクションしました",
+  fire: "が🔥「このキット好き / 応援！」とリアクションしました",
+};
+
+// 管理者向け Webhook 送信ヘルパー
+async function sendAdminNotification(message) {
+  if (!WEBHOOK_URL || WEBHOOK_URL.includes("ここに現在のURLを貼り付け")) {
+    console.warn("WEBHOOK_URL が未設定のため管理者通知をスキップしました。");
+    return;
+  }
+  try {
+    const res = await fetch(WEBHOOK_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content: message }),
+    });
+    if (!res.ok) {
+      console.error("Webhook送信エラー:", res.status, await res.text());
+    }
+  } catch (err) {
+    console.error("管理者通知の送信に失敗しました:", err);
+  }
+}
+
+// ユーザーの通知設定を確認（未設定項目はデフォルトで true）
+function isNotificationEnabled(userData, settingKey) {
+  const settings = userData?.notificationSettings || {};
+  return settings[settingKey] !== false;
+}
+
+// ============================================================================
+// 1. 管理者向け通知：新規ユーザー登録（users ドキュメント作成時）
+// ============================================================================
+exports.notifyNewUser = onDocumentCreated("users/{userId}", async (event) => {
+  const data = event.data?.data() || {};
+  const userId = event.params.userId;
+  const nickname = data.nickname || data.displayName || "未設定（匿名・初期状態）";
+  const slug = data.userSlug ? `@${data.userSlug}` : "未設定";
+
+  const text = [
+    "👤 **新規ユーザーが登録されました！**",
+    `・表示名: ${nickname}`,
+    `・公開ID: ${slug}`,
+    `・UID: \`${userId}\``,
+  ].join("\n");
+
+  await sendAdminNotification(text);
+});
+
+// ============================================================================
+// 2. 管理者向け通知：新規キット登録（garage_items ドキュメント作成時）
+// ============================================================================
+exports.notifyNewGarageItem = onDocumentCreated("garage_items/{itemId}", async (event) => {
+  const data = event.data?.data() || {};
+  const name = data.name || "名称未設定";
+  const grade = data.grade || "-";
+  const status = data.status || "積み";
+  const hasImage = data.imageUrl ? "あり（ギャラリー掲載対象）" : "なし";
+  const userId = data.userId || "不明";
+
+  const text = [
+    "📦 **新しいキットが登録されました！**",
+    `・キット名: **${name}** (${grade})`,
+    `・ステータス: ${status}`,
+    `・写真: ${hasImage}`,
+    `・ユーザーUID: \`${userId}\``,
+  ].join("\n");
+
+  await sendAdminNotification(text);
+});
+
+// ============================================================================
+// 3. アプリ内通知：フォローされたとき
+// ============================================================================
+exports.onUserFollowed = onDocumentCreated("follows/{followId}", async (event) => {
+  const data = event.data?.data();
+  if (!data) return;
+
+  const { followerUid, targetUid } = data;
+  if (!followerUid || !targetUid || followerUid === targetUid) return;
+
+  const [targetSnap, followerSnap] = await Promise.all([
+    db.collection("users").doc(targetUid).get(),
+    db.collection("users").doc(followerUid).get(),
+  ]);
+
+  if (!targetSnap.exists) return;
+  if (!isNotificationEnabled(targetSnap.data(), "followed")) return;
+
+  const followerData = followerSnap.data() || {};
+  const actorName = followerData.nickname || followerData.displayName || "モデラー";
+
+  await db.collection("users").doc(targetUid).collection("notifications").add({
+    type: "followed",
+    actorUid: followerUid,
+    actorName,
+    actorAvatarUrl: followerData.avatarUrl || "",
+    itemId: null,
+    itemName: null,
+    message: `${actorName} さんにフォローされました`,
+    isRead: false,
+    createdAt: FieldValue.serverTimestamp(),
+  });
+});
+
+// ============================================================================
+// 4. アプリ内通知：フォロー中ユーザーのキット登録・完成・写真追加
+// ============================================================================
+exports.onGarageItemAction = onDocumentWritten("garage_items/{itemId}", async (event) => {
+  const before = event.data?.before?.data() || null;
+  const after = event.data?.after?.data() || null;
+
+  // 削除時や非公開アイテムは通知しない
+  if (!after || after.isPublic === false) return;
+
+  const authorUid = after.userId || after.authorUid;
+  if (!authorUid) return;
+
+  // アクション種別の判定（優先度: 新規登録 > 完成 > 写真追加）
+  let actionType = null;
+  let settingKey = null;
+  let actionText = "";
+
+  if (!before) {
+    actionType = "followingNewItem";
+    settingKey = "followingNewItem";
+    actionText = `が新しいキット「${after.name}」を登録しました`;
+  } else if (before.status !== "完成" && after.status === "完成") {
+    actionType = "followingCompleted";
+    settingKey = "followingCompleted";
+    actionText = `が「${after.name}」を完成させました！`;
+  } else if (!before.imageUrl && after.imageUrl) {
+    actionType = "followingPhotoAdded";
+    settingKey = "followingPhotoAdded";
+    actionText = `が「${after.name}」の写真を投稿しました`;
+  }
+
+  if (!actionType) return;
+
+  // フォロワー一覧を取得
+  const followsSnap = await db
+    .collection("follows")
+    .where("targetUid", "==", authorUid)
+    .get();
+
+  if (followsSnap.empty) return;
+
+  const authorSnap = await db.collection("users").doc(authorUid).get();
+  const authorData = authorSnap.data() || {};
+  const actorName = authorData.nickname || authorData.displayName || "モデラー";
+
+  const followerUids = followsSnap.docs
+    .map((d) => d.data().followerUid)
+    .filter((uid) => uid && uid !== authorUid);
+
+  if (followerUids.length === 0) return;
+
+  const followerDocs = await Promise.all(
+    followerUids.map((uid) => db.collection("users").doc(uid).get())
+  );
+
+  // Firestore バッチ上限（500件）を考慮して 450件ずつ書き込み
+  const CHUNK_SIZE = 450;
+  for (let i = 0; i < followerDocs.length; i += CHUNK_SIZE) {
+    const chunk = followerDocs.slice(i, i + CHUNK_SIZE);
+    const batch = db.batch();
+    let count = 0;
+
+    chunk.forEach((userSnap) => {
+      if (!userSnap.exists) return;
+      if (!isNotificationEnabled(userSnap.data(), settingKey)) return;
+
+      const notifRef = db
+        .collection("users")
+        .doc(userSnap.id)
+        .collection("notifications")
+        .doc();
+
+      batch.set(notifRef, {
+        type: actionType,
+        actorUid: authorUid,
+        actorName,
+        actorAvatarUrl: authorData.avatarUrl || "",
+        itemId: event.params.itemId,
+        itemName: after.name || "",
+        message: `${actorName} さん${actionText}`,
+        isRead: false,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+      count++;
+    });
+
+    if (count > 0) {
+      await batch.commit();
+    }
+  }
+});
+
+// ============================================================================
+// 5. アプリ内通知：作品へのいいね・リアクション（5種対応・カウントはクライアント側で管理）
+// ============================================================================
+exports.onItemReaction = onDocumentWritten(
+  "garage_items/{itemId}/reactions/{actorUid}",
+  async (event) => {
+    const after = event.data?.after?.data() || null;
+    const { itemId, actorUid } = event.params;
+
+    // リアクション解除（ドキュメント削除）時は通知を送らない
+    if (!after) return;
+
+    const itemSnap = await db.collection("garage_items").doc(itemId).get();
+    if (!itemSnap.exists) return;
+
+    const itemData = itemSnap.data();
+    const authorUid = itemData.userId || itemData.authorUid;
+
+    // 自分自身の作品へのリアクションは通知しない
+    if (!authorUid || authorUid === actorUid) return;
+
+    // 投稿者の通知設定（itemReaction）を確認
+    const authorSnap = await db.collection("users").doc(authorUid).get();
+    if (!authorSnap.exists) return;
+    if (!isNotificationEnabled(authorSnap.data(), "itemReaction")) return;
+
+    // リアクションしたユーザー情報を取得してメッセージ作成
+    const actorSnap = await db.collection("users").doc(actorUid).get();
+    const actorData = actorSnap.data() || {};
+    const actorName = actorData.nickname || actorData.displayName || "モデラー";
+    const reactionType = REACTION_LABELS[after.type] ? after.type : "likesCount";
+    const actionLabel = REACTION_LABELS[reactionType];
+    const message = `${actorName} さん${actionLabel}（「${itemData.name}」）`;
+
+    // 連打スパム防止（固定ID: reaction_{itemId}_{actorUid} で1作品1回のみ通知）
+    const notifRef = db
+      .collection("users")
+      .doc(authorUid)
+      .collection("notifications")
+      .doc(`reaction_${itemId}_${actorUid}`);
+
+    const existingNotif = await notifRef.get();
+    if (existingNotif.exists) {
+      await notifRef.update({
+        type: "itemReaction",
+        reactionType,
+        message,
+      });
+      return;
+    }
+
+    await notifRef.set({
+      type: "itemReaction",
+      reactionType,
+      actorUid,
+      actorName,
+      actorAvatarUrl: actorData.avatarUrl || "",
+      itemId,
+      itemName: itemData.name || "",
+      message,
+      isRead: false,
+      createdAt: FieldValue.serverTimestamp(),
+    });
+  }
+);
