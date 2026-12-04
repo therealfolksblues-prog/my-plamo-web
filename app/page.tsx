@@ -33,7 +33,7 @@ export default function Home() {
           <div className="md:col-span-8 space-y-6 text-center md:text-left">
             <div className="inline-flex items-center gap-2 bg-blue-500/10 border border-blue-500/30 px-3 py-1 rounded-full text-blue-400 text-xs font-semibold">
               <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse"></span>
-              Google Playにて公開中！
+              App Store / Google Play にて公開中！
             </div>
             
             <h1 className="text-4xl sm:text-6xl font-black tracking-tight leading-tight">
@@ -48,13 +48,30 @@ export default function Home() {
             </p>
 
             <div id="download" className="pt-4 flex flex-col sm:flex-row items-center justify-center md:justify-start gap-4">
+              {/* App Store ボタン */}
+              <a
+                href="https://apps.apple.com/jp/app/id6840276738"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-3 bg-white text-gray-950 hover:bg-gray-200 font-bold px-6 py-3.5 rounded-xl transition-all shadow-xl"
+              >
+                <svg className="w-6 h-6 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.96 6.32c.67-.81 1.12-1.94 1-3.07-.96.04-2.13.64-2.82 1.45-.61.7-.115 1.85-1.01 2.96 1.08.08 2.16-.53 2.83-1.34" />
+                </svg>
+                <div className="text-left">
+                  <div className="text-[10px] font-normal text-gray-600">App Store から</div>
+                  <div className="text-sm font-semibold -mt-1">ダウンロード</div>
+                </div>
+              </a>
+
+              {/* Google Play ボタン */}
               <a
                 href="https://play.google.com/store/apps/details?id=jp.gunpla_archive.app"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="w-full sm:w-auto inline-flex items-center justify-center gap-3 bg-white text-gray-950 hover:bg-gray-200 font-bold px-6 py-3.5 rounded-xl transition-all shadow-xl"
               >
-                <svg className="w-6 h-6 fill-current" viewBox="0 0 24 24">
+                <svg className="w-6 h-6 fill-current" viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M3.609 1.814L13.792 12 3.61 22.186a1.45 1.45 0 0 1-.61-1.186V3c0-.495.22-.942.609-1.186zM15.208 13.415l2.122 2.122-11.23 6.486c-.443.256-.998.225-1.41-.077l10.518-8.531zm0-2.83L4.69 2.054c.412-.302.967-.333 1.41-.077l11.23 6.486-2.122 2.122zm1.414 1.414l3.536 2.041c.691.399.691 1.397 0 1.796l-3.536 2.041-2.122-2.122 2.122-2.122z"/>
                 </svg>
                 <div className="text-left">
