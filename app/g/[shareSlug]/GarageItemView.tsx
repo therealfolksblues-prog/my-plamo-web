@@ -8,15 +8,11 @@ import { initializeApp, getApps } from 'firebase/app';
 import { getFirestore, doc, updateDoc, increment } from 'firebase/firestore';
 import ReactionPanel from './ReactionPanel';
 import CommentSection from './CommentSection';
+import FollowButton from '@/components/FollowButton';
 import {
   HeaderAppDownloadButton,
   AppDownloadBanner,
 } from '@/components/AppDownloadBanner';
-import {
-  checkIsFollowingWeb,
-  getCurrentWebUid,
-  toggleWebFollow,
-} from '@/lib/socialActions';
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
@@ -27,7 +23,8 @@ const firebaseConfig = {
   appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
 };
 
-const app = !getApps().length ? initializeApp(firebaseConfig) : getApps()[0];
+const existingDefault = getApps().find((a) => a.name === '[DEFAULT]');
+const app = existingDefault ?? initializeApp(firebaseConfig);
 const db = getFirestore(app);
 
 interface GarageItemViewProps {
@@ -43,8 +40,6 @@ export default function GarageItemView({
 }: GarageItemViewProps) {
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [viewCount, setViewCount] = useState<number>(item.viewCount ?? 0);
-  const [isFollowing, setIsFollowing] = useState(false);
-  const [isFollowLoading, setIsFollowLoading] = useState(false);
 
   const builderUid: string =
     item.userId || item.authorUid || authorProfile?.uid || authorProfile?.id || '';
@@ -76,36 +71,6 @@ export default function GarageItemView({
     incrementView();
   }, [item?.id]);
 
-  // フォロー状態の初期取得
-  useEffect(() => {
-    if (!builderUid) return;
-    let mounted = true;
-    checkIsFollowingWeb(builderUid)
-      .then((res) => {
-        if (mounted) setIsFollowing(res);
-      })
-      .catch(() => {});
-    return () => {
-      mounted = false;
-    };
-  }, [builderUid]);
-
-  const handleToggleFollow = async (e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (!builderUid || isFollowLoading) return;
-
-    setIsFollowLoading(true);
-    try {
-      const nextState = await toggleWebFollow(builderUid);
-      setIsFollowing(nextState);
-    } catch (err) {
-      console.error('Follow toggle failed:', err);
-    } finally {
-      setIsFollowLoading(false);
-    }
-  };
-
   // 制作手法・工作タグの取得
   const rawTags =
     item.techniqueTags ?? item.tags ?? item.paintTags ?? item.workTags ?? [];
@@ -120,7 +85,6 @@ export default function GarageItemView({
     authorProfile?.nickname || authorProfile?.displayName || '名無しのモデラー';
   const builderSlug = authorProfile?.userSlug;
   const builderAvatar = authorProfile?.avatarUrl || authorProfile?.photoURL;
-  const isSelf = Boolean(builderUid && getCurrentWebUid() === builderUid);
 
   return (
     <main className="min-h-screen bg-[#0F172A] text-white selection:bg-amber-500 selection:text-black flex flex-col">
@@ -379,19 +343,8 @@ export default function GarageItemView({
             )}
 
             <div className="flex items-center gap-2 self-end sm:self-center">
-              {builderUid && !isSelf && (
-                <button
-                  type="button"
-                  onClick={handleToggleFollow}
-                  disabled={isFollowLoading}
-                  className={`text-xs font-bold px-4 py-2 rounded-lg border transition cursor-pointer ${
-                    isFollowing
-                      ? 'bg-white/10 text-gray-200 border-white/20 hover:bg-white/15'
-                      : 'bg-amber-500 text-black border-amber-400 hover:bg-amber-400'
-                  }`}
-                >
-                  {isFollowing ? '✓ フォロー中' : '+ フォローする'}
-                </button>
+              {builderUid && (
+                <FollowButton targetUid={builderUid} showFollowerCount={false} />
               )}
 
               {builderSlug && (

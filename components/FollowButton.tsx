@@ -1,7 +1,7 @@
 // components/FollowButton.tsx
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { initializeApp, getApps } from 'firebase/app';
 import {
   getFirestore,
@@ -12,7 +12,7 @@ import {
 } from 'firebase/firestore';
 import {
   checkIsFollowingWeb,
-  getCurrentWebUid,
+  resolveWebSession,
   toggleWebFollow,
 } from '@/lib/socialActions';
 
@@ -26,7 +26,8 @@ const firebaseConfig = {
 };
 
 function getDb() {
-  const app = !getApps().length ? initializeApp(firebaseConfig) : getApps()[0];
+  const existing = getApps().find((a) => a.name === '[DEFAULT]');
+  const app = existing ?? initializeApp(firebaseConfig);
   return getFirestore(app);
 }
 
@@ -39,57 +40,74 @@ export default function FollowButton({
   targetUid,
   showFollowerCount = true,
 }: FollowButtonProps) {
+  const [isAuthReady, setIsAuthReady] = useState(false);
+  const [isSelf, setIsSelf] = useState(false);
   const [isFollowing, setIsFollowing] = useState(false);
   const [followerCount, setFollowerCount] = useState<number | null>(null);
-  const [isSelf, setIsSelf] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+
+  // 高速連打を即座に防ぐ同期ロック
+  const lockRef = useRef(false);
+
+  const fetchFollowerCount = useCallback(async () => {
+    if (!showFollowerCount || !targetUid) return;
+    try {
+      const q = query(
+        collection(getDb(), 'follows'),
+        where('targetUid', '==', targetUid)
+      );
+      const snap = await getCountFromServer(q);
+      setFollowerCount(snap.data().count);
+    } catch {
+      // 取得エラー時は無視
+    }
+  }, [showFollowerCount, targetUid]);
 
   useEffect(() => {
     if (!targetUid) return;
     let mounted = true;
 
-    const currentUid = getCurrentWebUid();
-    if (currentUid && currentUid === targetUid) {
-      setIsSelf(true);
+    async function init() {
+      const session = await resolveWebSession();
+      if (!mounted) return;
+
+      if (session && session.uid === targetUid) {
+        setIsSelf(true);
+        setIsAuthReady(true);
+        await fetchFollowerCount();
+        return;
+      }
+
+      const following = await checkIsFollowingWeb(targetUid).catch(() => false);
+      if (!mounted) return;
+
+      setIsFollowing(following);
+      setIsAuthReady(true);
+      await fetchFollowerCount();
     }
 
-    // フォロー状態の取得
-    checkIsFollowingWeb(targetUid)
-      .then((res) => {
-        if (mounted) setIsFollowing(res);
-      })
-      .catch(() => {});
-
-    // フォロワー数の取得
-    if (showFollowerCount) {
-      const q = query(
-        collection(getDb(), 'follows'),
-        where('targetUid', '==', targetUid)
-      );
-      getCountFromServer(q)
-        .then((snap) => {
-          if (mounted) setFollowerCount(snap.data().count);
-        })
-        .catch(() => {});
-    }
+    init();
 
     return () => {
       mounted = false;
     };
-  }, [targetUid, showFollowerCount]);
+  }, [targetUid, fetchFollowerCount]);
 
-  if (!targetUid || isSelf) {
+  if (!targetUid || !isAuthReady) {
     return null;
   }
 
-  const handleClick = async () => {
-    if (isLoading) return;
+  const handleClick = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    if (lockRef.current || isSelf) return;
+    lockRef.current = true;
     setIsLoading(true);
 
     const prevFollowing = isFollowing;
     const nextFollowing = !prevFollowing;
 
-    // 楽観的UI更新
     setIsFollowing(nextFollowing);
     if (followerCount !== null) {
       setFollowerCount(Math.max(0, followerCount + (nextFollowing ? 1 : -1)));
@@ -98,14 +116,14 @@ export default function FollowButton({
     try {
       const confirmed = await toggleWebFollow(targetUid);
       setIsFollowing(confirmed);
+      // サーバー側の実際のフォロワー数と再同期
+      await fetchFollowerCount();
     } catch (err) {
       console.error('Follow toggle failed:', err);
-      // エラー時は元に戻す
       setIsFollowing(prevFollowing);
-      if (followerCount !== null) {
-        setFollowerCount(Math.max(0, followerCount + (prevFollowing ? 1 : -1)));
-      }
+      await fetchFollowerCount();
     } finally {
+      lockRef.current = false;
       setIsLoading(false);
     }
   };
@@ -117,18 +135,20 @@ export default function FollowButton({
           フォロワー <strong className="text-white">{followerCount}</strong>人
         </span>
       )}
-      <button
-        type="button"
-        onClick={handleClick}
-        disabled={isLoading}
-        className={`text-xs font-bold px-4 py-2 rounded-lg border transition cursor-pointer ${
-          isFollowing
-            ? 'bg-white/10 text-gray-200 border-white/20 hover:bg-white/15'
-            : 'bg-amber-500 text-black border-amber-400 hover:bg-amber-400'
-        }`}
-      >
-        {isFollowing ? '✓ フォロー中' : '+ フォローする'}
-      </button>
+      {!isSelf && (
+        <button
+          type="button"
+          onClick={handleClick}
+          disabled={isLoading}
+          className={`text-xs font-bold px-4 py-2 rounded-lg border transition cursor-pointer disabled:opacity-60 ${
+            isFollowing
+              ? 'bg-white/10 text-gray-200 border-white/20 hover:bg-white/15'
+              : 'bg-amber-500 text-black border-amber-400 hover:bg-amber-400'
+          }`}
+        >
+          {isFollowing ? '✓ フォロー中' : '+ フォローする'}
+        </button>
+      )}
     </div>
   );
 }
