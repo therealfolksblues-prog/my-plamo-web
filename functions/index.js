@@ -12,7 +12,7 @@ if (getApps().length === 0) {
 const db = getFirestore();
 
 // ▼ 現在お使いの Discord Webhook URL（または GAS の Web アプリ URL）に書き換えてください
-const WEBHOOK_URL = "https://discord.com/api/webhooks/1577294404488527882/uzYWdQSB02HErU8MjWbQvDUzg4JljovietUgPJCPPVevMy6Zq0TcR6aWTPLYmv9qsf_ns";
+const WEBHOOK_URL = "https://discordapp.com/api/webhooks/1577294404488527882/uzYWdQSB02HErU8MjWbQvDUzg4JljovietUgPJCPPVevMy6Zq0TcR6aWTPLYmv9qsf_n";
 
 // 5種類のリアクション種別ごとの通知メッセージ定義（既存フィールド名・短縮キー両対応）
 const REACTION_LABELS = {

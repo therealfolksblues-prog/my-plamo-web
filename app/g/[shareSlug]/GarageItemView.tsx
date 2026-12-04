@@ -1,3 +1,4 @@
+// app/g/[shareSlug]/GarageItemView.tsx
 'use client';
 
 import { useState, useEffect } from 'react';
@@ -11,6 +12,11 @@ import {
   HeaderAppDownloadButton,
   AppDownloadBanner,
 } from '@/components/AppDownloadBanner';
+import {
+  checkIsFollowingWeb,
+  getCurrentWebUid,
+  toggleWebFollow,
+} from '@/lib/socialActions';
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
@@ -37,6 +43,11 @@ export default function GarageItemView({
 }: GarageItemViewProps) {
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [viewCount, setViewCount] = useState<number>(item.viewCount ?? 0);
+  const [isFollowing, setIsFollowing] = useState(false);
+  const [isFollowLoading, setIsFollowLoading] = useState(false);
+
+  const builderUid: string =
+    item.userId || item.authorUid || authorProfile?.uid || authorProfile?.id || '';
 
   // 閲覧数のカウントアップ（同一セッション内の重複カウントを防止）
   useEffect(() => {
@@ -65,6 +76,36 @@ export default function GarageItemView({
     incrementView();
   }, [item?.id]);
 
+  // フォロー状態の初期取得
+  useEffect(() => {
+    if (!builderUid) return;
+    let mounted = true;
+    checkIsFollowingWeb(builderUid)
+      .then((res) => {
+        if (mounted) setIsFollowing(res);
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, [builderUid]);
+
+  const handleToggleFollow = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!builderUid || isFollowLoading) return;
+
+    setIsFollowLoading(true);
+    try {
+      const nextState = await toggleWebFollow(builderUid);
+      setIsFollowing(nextState);
+    } catch (err) {
+      console.error('Follow toggle failed:', err);
+    } finally {
+      setIsFollowLoading(false);
+    }
+  };
+
   // 制作手法・工作タグの取得
   const rawTags =
     item.techniqueTags ?? item.tags ?? item.paintTags ?? item.workTags ?? [];
@@ -79,6 +120,7 @@ export default function GarageItemView({
     authorProfile?.nickname || authorProfile?.displayName || '名無しのモデラー';
   const builderSlug = authorProfile?.userSlug;
   const builderAvatar = authorProfile?.avatarUrl || authorProfile?.photoURL;
+  const isSelf = Boolean(builderUid && getCurrentWebUid() === builderUid);
 
   return (
     <main className="min-h-screen bg-[#0F172A] text-white selection:bg-amber-500 selection:text-black flex flex-col">
@@ -288,18 +330,18 @@ export default function GarageItemView({
           itemOwnerId={item.userId || item.authorUid}
         />
 
-        {/* --- ビルダー（作者）プロフィール＆ポートフォリオリンク --- */}
+        {/* --- ビルダー（作者）プロフィール＆フォロー・ポートフォリオリンク --- */}
         <section className="bg-[#1E293B] border border-white/10 rounded-2xl p-6 shadow-xl">
           <p className="text-[11px] font-bold text-gray-400 uppercase tracking-widest mb-3">
             BUILDER
           </p>
 
-          {builderSlug ? (
-            <Link
-              href={`/u/${builderSlug}`}
-              className="flex items-center justify-between gap-4 p-3 -m-3 rounded-xl hover:bg-white/5 transition group"
-            >
-              <div className="flex items-center gap-4 min-w-0">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            {builderSlug ? (
+              <Link
+                href={`/u/${builderSlug}`}
+                className="flex items-center gap-4 min-w-0 group"
+              >
                 <div className="w-12 h-12 rounded-full overflow-hidden bg-[#0F172A] border-2 border-amber-500 flex-shrink-0 relative">
                   {builderAvatar ? (
                     <Image
@@ -323,23 +365,45 @@ export default function GarageItemView({
                     @{builderSlug}
                   </p>
                 </div>
+              </Link>
+            ) : (
+              <div className="flex items-center gap-4">
+                <div className="w-12 h-12 rounded-full overflow-hidden bg-[#0F172A] border border-white/10 flex-shrink-0 flex items-center justify-center text-gray-400 font-bold">
+                  {builderName.charAt(0).toUpperCase()}
+                </div>
+                <div>
+                  <p className="font-bold text-white">{builderName}</p>
+                  <p className="text-xs text-gray-400">モデラー</p>
+                </div>
               </div>
+            )}
 
-              <span className="text-xs font-semibold text-amber-400 bg-amber-500/10 border border-amber-500/30 px-3 py-1.5 rounded-lg flex-shrink-0 group-hover:bg-amber-500 group-hover:text-black transition">
-                他の作品を見る &rarr;
-              </span>
-            </Link>
-          ) : (
-            <div className="flex items-center gap-4">
-              <div className="w-12 h-12 rounded-full overflow-hidden bg-[#0F172A] border border-white/10 flex-shrink-0 flex items-center justify-center text-gray-400 font-bold">
-                {builderName.charAt(0).toUpperCase()}
-              </div>
-              <div>
-                <p className="font-bold text-white">{builderName}</p>
-                <p className="text-xs text-gray-400">モデラー</p>
-              </div>
+            <div className="flex items-center gap-2 self-end sm:self-center">
+              {builderUid && !isSelf && (
+                <button
+                  type="button"
+                  onClick={handleToggleFollow}
+                  disabled={isFollowLoading}
+                  className={`text-xs font-bold px-4 py-2 rounded-lg border transition cursor-pointer ${
+                    isFollowing
+                      ? 'bg-white/10 text-gray-200 border-white/20 hover:bg-white/15'
+                      : 'bg-amber-500 text-black border-amber-400 hover:bg-amber-400'
+                  }`}
+                >
+                  {isFollowing ? '✓ フォロー中' : '+ フォローする'}
+                </button>
+              )}
+
+              {builderSlug && (
+                <Link
+                  href={`/u/${builderSlug}`}
+                  className="text-xs font-semibold text-amber-400 bg-amber-500/10 border border-amber-500/30 px-3 py-2 rounded-lg flex-shrink-0 hover:bg-amber-500 hover:text-black transition"
+                >
+                  他の作品を見る &rarr;
+                </Link>
+              )}
             </div>
-          )}
+          </div>
         </section>
 
         {/* --- アプリダウンロード導線バナー --- */}

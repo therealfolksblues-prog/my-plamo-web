@@ -2,27 +2,11 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { initializeApp, getApps } from 'firebase/app';
-import { getFirestore, doc, updateDoc, increment } from 'firebase/firestore';
-
-const firebaseConfig = {
-  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
-  authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
-  projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
-  storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET,
-  messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
-  appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
-};
-
-const app = !getApps().length ? initializeApp(firebaseConfig) : getApps()[0];
-const db = getFirestore(app);
-
-type ReactionKey =
-  | 'likesCount'
-  | 'reactPaint'
-  | 'reactColor'
-  | 'reactDetail'
-  | 'reactCheer';
+import {
+  ReactionKey,
+  getMyWebReaction,
+  toggleWebReaction,
+} from '@/lib/socialActions';
 
 interface ReactionPanelProps {
   itemId: string;
@@ -51,75 +35,62 @@ export default function ReactionPanel({ itemId, initialCounts }: ReactionPanelPr
     reactCheer: initialCounts?.reactCheer ?? 0,
   });
 
-  const [activeKeys, setActiveKeys] = useState<Record<ReactionKey, boolean>>({
-    likesCount: false,
-    reactPaint: false,
-    reactColor: false,
-    reactDetail: false,
-    reactCheer: false,
-  });
-
-  const [pendingKey, setPendingKey] = useState<ReactionKey | null>(null);
+  const [selectedKey, setSelectedKey] = useState<ReactionKey | null>(null);
+  const [isUpdating, setIsUpdating] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const storageKey = `ga_reactions_v2_${itemId}`;
-
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(storageKey);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        setActiveKeys((prev) => ({ ...prev, ...parsed }));
-      }
-    } catch {
-      // プライベートブラウズ等でlocalStorageが使えない場合は無視
-    }
-  }, [storageKey]);
+    let mounted = true;
+    getMyWebReaction(itemId)
+      .then((key) => {
+        if (mounted && key) setSelectedKey(key);
+      })
+      .catch(() => {
+        // 未認証時は無視
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [itemId]);
 
   const handleToggleReaction = async (key: ReactionKey) => {
-    if (pendingKey === key) return;
-    setPendingKey(key);
+    if (isUpdating) return;
+    setIsUpdating(true);
     setErrorMessage(null);
 
-    const prevActive = { ...activeKeys };
-    const isCurrentlyActive = prevActive[key];
-    const delta = isCurrentlyActive ? -1 : 1;
-    const nextActive = { ...prevActive, [key]: !isCurrentlyActive };
+    const prevSelected = selectedKey;
+    const prevCounts = { ...counts };
 
-    // 画面表示を即時更新
-    setActiveKeys(nextActive);
-    setCounts((prev) => ({
-      ...prev,
-      [key]: Math.max(0, prev[key] + delta),
-    }));
+    // 楽観的UI更新（即時反映）
+    const nextCounts = { ...counts };
+    if (prevSelected === key) {
+      nextCounts[key] = Math.max(0, nextCounts[key] - 1);
+      setSelectedKey(null);
+    } else {
+      if (prevSelected) {
+        nextCounts[prevSelected] = Math.max(0, nextCounts[prevSelected] - 1);
+      }
+      nextCounts[key] = nextCounts[key] + 1;
+      setSelectedKey(key);
+    }
+    setCounts(nextCounts);
 
     try {
-      const itemRef = doc(db, 'garage_items', itemId);
-      await updateDoc(itemRef, {
-        [key]: increment(delta),
-      });
-
-      // Firestoreへの書き込みが成功したときだけブラウザに保存
-      try {
-        localStorage.setItem(storageKey, JSON.stringify(nextActive));
-      } catch {
-        // 無視
-      }
-    } catch (err: any) {
+      await toggleWebReaction(itemId, key);
+    } catch (err: unknown) {
       console.error('Reaction update failed:', err);
-      // 失敗時は画面表示を元に戻す（localStorageには保存しない）
-      setActiveKeys(prevActive);
-      setCounts((prev) => ({
-        ...prev,
-        [key]: Math.max(0, prev[key] - delta),
-      }));
+      // エラー時は画面表示を元に戻す
+      setSelectedKey(prevSelected);
+      setCounts(prevCounts);
+
+      const firebaseErr = err as { code?: string; message?: string };
       setErrorMessage(
-        err?.code === 'permission-denied'
+        firebaseErr?.code === 'permission-denied'
           ? 'Firestoreのセキュリティルールで更新が拒否されました'
-          : `更新エラー: ${err?.message || '通信に失敗しました'}`
+          : `更新エラー: ${firebaseErr?.message || '通信に失敗しました'}`
       );
     } finally {
-      setPendingKey(null);
+      setIsUpdating(false);
     }
   };
 
@@ -139,20 +110,20 @@ export default function ReactionPanel({ itemId, initialCounts }: ReactionPanelPr
         <button
           type="button"
           onClick={() => handleToggleReaction('likesCount')}
-          disabled={pendingKey === 'likesCount'}
+          disabled={isUpdating}
           className={`inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm transition cursor-pointer shadow ${
-            activeKeys.likesCount
+            selectedKey === 'likesCount'
               ? 'bg-rose-500 text-white border border-rose-400'
               : 'bg-[#0F172A] text-gray-200 border border-white/15 hover:border-rose-500/60 hover:text-rose-300'
           }`}
         >
           <span className="text-base leading-none">
-            {activeKeys.likesCount ? '❤️' : '🤍'}
+            {selectedKey === 'likesCount' ? '❤️' : '🤍'}
           </span>
           <span>いいね！</span>
           <span
             className={`font-mono text-xs px-2 py-0.5 rounded-full ${
-              activeKeys.likesCount ? 'bg-black/25 text-white' : 'bg-white/10 text-gray-300'
+              selectedKey === 'likesCount' ? 'bg-black/25 text-white' : 'bg-white/10 text-gray-300'
             }`}
           >
             {counts.likesCount}
@@ -163,13 +134,13 @@ export default function ReactionPanel({ itemId, initialCounts }: ReactionPanelPr
       {/* 褒めリアクションチップ一覧 */}
       <div className="flex flex-wrap gap-2 pt-3 border-t border-white/5">
         {SUB_REACTIONS.map(({ key, emoji, label }) => {
-          const isActive = activeKeys[key];
+          const isActive = selectedKey === key;
           return (
             <button
               key={key}
               type="button"
               onClick={() => handleToggleReaction(key)}
-              disabled={pendingKey === key}
+              disabled={isUpdating}
               className={`inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full border transition cursor-pointer ${
                 isActive
                   ? 'bg-amber-500/20 border-amber-400 text-amber-200 font-bold'
