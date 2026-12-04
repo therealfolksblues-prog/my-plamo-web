@@ -6,6 +6,9 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "積みプラ管理アプリ -GUNPLA ARCHIVE-",
   description: "あなたの「積んでるプラモデル」と「制作の軌跡」をスマートに管理するアプリ",
+  itunes: {
+    appId: '6840276738',
+  },
 };
 
 export default function RootLayout({
