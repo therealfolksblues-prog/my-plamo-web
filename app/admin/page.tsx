@@ -237,7 +237,7 @@ export default function AdminModerationPage() {
   return (
     <main className="min-h-screen bg-[#0F172A] text-white">
       <header className="border-b border-white/10 bg-[#0F172A]/90 backdrop-blur sticky top-0 z-50">
-        <div className="max-w-5xl mx-auto px-4 h-14 flex items-center justify-between">
+        <div className="max-w-5xl mx-auto px-4 h-14 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <Link
               href="/"
@@ -248,17 +248,41 @@ export default function AdminModerationPage() {
             <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-red-500/20 text-red-300 border border-red-500/40">
               ADMIN
             </span>
+
+            {isAdmin && (
+              <nav className="hidden sm:flex items-center gap-1 ml-2">
+                <span className="px-3 py-1.5 rounded-lg text-xs font-bold bg-white/10 text-white">
+                  投稿モデレーション
+                </span>
+                <Link
+                  href="/admin/products"
+                  className="px-3 py-1.5 rounded-lg text-xs font-medium text-gray-300 hover:text-amber-400 hover:bg-white/5 transition"
+                >
+                  商品マスタ管理
+                </Link>
+              </nav>
+            )}
           </div>
 
-          {user && (
-            <button
-              type="button"
-              onClick={() => signOut(auth)}
-              className="text-xs text-gray-400 hover:text-white cursor-pointer"
-            >
-              ログアウト
-            </button>
-          )}
+          <div className="flex items-center gap-3">
+            {isAdmin && (
+              <Link
+                href="/admin/products"
+                className="sm:hidden px-2.5 py-1 rounded-lg text-xs font-medium bg-white/10 text-amber-400"
+              >
+                商品マスタ
+              </Link>
+            )}
+            {user && (
+              <button
+                type="button"
+                onClick={() => signOut(auth)}
+                className="text-xs text-gray-400 hover:text-white cursor-pointer"
+              >
+                ログアウト
+              </button>
+            )}
+          </div>
         </div>
       </header>
 
