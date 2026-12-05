@@ -2,6 +2,7 @@ const { onDocumentCreated, onDocumentWritten } = require("firebase-functions/v2/
 const { setGlobalOptions } = require("firebase-functions/v2");
 const { initializeApp, getApps } = require("firebase-admin/app");
 const { getFirestore, FieldValue } = require("firebase-admin/firestore");
+const { getMessaging } = require("firebase-admin/messaging");
 
 // 東京リージョン（asia-northeast1）を指定
 setGlobalOptions({ region: "asia-northeast1" });
@@ -285,5 +286,124 @@ exports.onItemReaction = onDocumentWritten(
       isRead: false,
       createdAt: FieldValue.serverTimestamp(),
     });
+  }
+);
+
+// ============================================================================
+// 6. アプリ内通知：作品へのコメント投稿（Web / アプリ共通）
+// ============================================================================
+exports.onItemCommentCreated = onDocumentCreated(
+  "garage_items/{itemId}/comments/{commentId}",
+  async (event) => {
+    const commentData = event.data?.data();
+    if (!commentData) return;
+
+    const { itemId } = event.params;
+    const actorUid = commentData.userId;
+    if (!actorUid) return;
+
+    const itemSnap = await db.collection("garage_items").doc(itemId).get();
+    if (!itemSnap.exists) return;
+
+    const itemData = itemSnap.data() || {};
+    const authorUid = itemData.userId || itemData.authorUid;
+
+    // 自分自身の作品へのコメントは通知しない
+    if (!authorUid || authorUid === actorUid) return;
+
+    // 作品オーナーの通知設定を確認（itemComment 未設定時はデフォルト true）
+    const authorSnap = await db.collection("users").doc(authorUid).get();
+    if (!authorSnap.exists) return;
+    if (!isNotificationEnabled(authorSnap.data(), "itemComment")) return;
+
+    const actorName = commentData.authorName || "モデラー";
+    const rawText = String(commentData.text || "").trim();
+    const preview =
+      rawText.length > 30 ? `${rawText.slice(0, 30)}…` : rawText;
+    const message = preview
+      ? `${actorName} さんが「${itemData.name}」にコメントしました: 「${preview}」`
+      : `${actorName} さんが「${itemData.name}」にコメントしました`;
+
+    await db
+      .collection("users")
+      .doc(authorUid)
+      .collection("notifications")
+      .add({
+        type: "itemComment",
+        actorUid,
+        actorName,
+        actorAvatarUrl: commentData.authorAvatar || "",
+        itemId,
+        itemName: itemData.name || "",
+        message,
+        isRead: false,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+  }
+);
+
+// ============================================================================
+// 7. FCM プッシュ通知：アプリ内通知が作成されたら登録済み端末へ送信
+// ============================================================================
+exports.sendPushOnNotification = onDocumentCreated(
+  "users/{userId}/notifications/{notifId}",
+  async (event) => {
+    const notif = event.data?.data();
+    if (!notif) return;
+
+    const { userId } = event.params;
+    const tokensSnap = await db
+      .collection("users")
+      .doc(userId)
+      .collection("fcmTokens")
+      .get();
+
+    if (tokensSnap.empty) return;
+
+    const tokens = tokensSnap.docs
+      .map((d) => d.data().token || d.id)
+      .filter(Boolean);
+
+    if (tokens.length === 0) return;
+
+    const response = await getMessaging().sendEachForMulticast({
+      tokens,
+      notification: {
+        title: "GUNPLA ARCHIVE",
+        body: notif.message || "新しいお知らせがあります",
+      },
+      data: {
+        type: String(notif.type || ""),
+        itemId: String(notif.itemId || ""),
+        actorUid: String(notif.actorUid || ""),
+      },
+      android: {
+        priority: "high",
+      },
+      apns: {
+        payload: {
+          aps: {
+            sound: "default",
+          },
+        },
+      },
+    });
+
+    // 失効した古いトークンを自動削除
+    const cleanupPromises = [];
+    response.responses.forEach((res, idx) => {
+      if (!res.success) {
+        const code = res.error?.code;
+        if (
+          code === "messaging/invalid-registration-token" ||
+          code === "messaging/registration-token-not-registered"
+        ) {
+          cleanupPromises.push(tokensSnap.docs[idx].ref.delete());
+        }
+      }
+    });
+    if (cleanupPromises.length > 0) {
+      await Promise.all(cleanupPromises);
+    }
   }
 );
