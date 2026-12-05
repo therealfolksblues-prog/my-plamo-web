@@ -498,25 +498,47 @@ export default function AdminProductsPage() {
   // 管理者用メイン画面
   return (
     <main className="min-h-screen bg-[#0F172A] text-white pb-20">
-      {/* ヘッダー */}
+      {/* ヘッダー（/admin と共通デザイン） */}
       <header className="border-b border-white/10 bg-[#0F172A]/90 backdrop-blur sticky top-0 z-50">
-        <div className="max-w-6xl mx-auto px-4 h-14 flex items-center justify-between">
+        <div className="max-w-6xl mx-auto px-4 h-14 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <Link href="/" className="font-bold text-amber-400 text-sm">
+            <Link
+              href="/"
+              className="font-bold tracking-wider text-amber-400 text-sm"
+            >
               GUNPLA ARCHIVE
             </Link>
-            <span className="text-xs bg-amber-500/20 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded font-semibold">
-              商品マスタ管理
+            <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-red-500/20 text-red-300 border border-red-500/40">
+              ADMIN
             </span>
+
+            <nav className="hidden sm:flex items-center gap-1 ml-2">
+              <Link
+                href="/admin"
+                className="px-3 py-1.5 rounded-lg text-xs font-medium text-gray-300 hover:text-amber-400 hover:bg-white/5 transition"
+              >
+                投稿モデレーション
+              </Link>
+              <span className="px-3 py-1.5 rounded-lg text-xs font-bold bg-white/10 text-white">
+                商品マスタ管理
+              </span>
+            </nav>
           </div>
-          <div className="flex items-center gap-4 text-xs">
-            <span className="text-gray-400 hidden sm:inline font-mono">
+
+          <div className="flex items-center gap-3">
+            <Link
+              href="/admin"
+              className="sm:hidden px-2.5 py-1 rounded-lg text-xs font-medium bg-white/10 text-amber-400"
+            >
+              投稿管理
+            </Link>
+            <span className="text-gray-400 hidden md:inline font-mono text-xs">
               {user.email}
             </span>
             <button
               type="button"
               onClick={() => signOut(auth)}
-              className="text-gray-400 hover:text-white transition cursor-pointer"
+              className="text-xs text-gray-400 hover:text-white transition cursor-pointer"
             >
               ログアウト
             </button>
