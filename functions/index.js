@@ -1,5 +1,6 @@
 const { onDocumentCreated, onDocumentWritten } = require("firebase-functions/v2/firestore");
 const { setGlobalOptions } = require("firebase-functions/v2");
+const { defineSecret } = require("firebase-functions/params");
 const { initializeApp, getApps } = require("firebase-admin/app");
 const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const { getMessaging } = require("firebase-admin/messaging");
@@ -12,8 +13,8 @@ if (getApps().length === 0) {
 }
 const db = getFirestore();
 
-// ▼ 現在お使いの Discord Webhook URL（または GAS の Web アプリ URL）に書き換えてください
-const WEBHOOK_URL = "https://discordapp.com/api/webhooks/1578701267168002088/waH0L58-xXQ-zuyepps3B97KksRkvDh8HGZPZ1uIIai-Ii1h0Kodk0OsSB1UyzTNOWzd";
+// Firebase Secret Manager から Discord Webhook URL を読み込み
+const discordWebhookUrl = defineSecret("DISCORD_WEBHOOK_URL");
 
 // 5種類のリアクション種別ごとの通知メッセージ定義（既存フィールド名・短縮キー両対応）
 const REACTION_LABELS = {
@@ -31,12 +32,21 @@ const REACTION_LABELS = {
 
 // 管理者向け Webhook 送信ヘルパー
 async function sendAdminNotification(message) {
-  if (!WEBHOOK_URL || WEBHOOK_URL.includes("ここに現在のURLを貼り付け")) {
-    console.warn("WEBHOOK_URL が未設定のため管理者通知をスキップしました。");
+  let webhookUrl = "";
+  try {
+    webhookUrl = discordWebhookUrl.value().trim();
+  } catch (err) {
+    console.warn("DISCORD_WEBHOOK_URL の取得に失敗したため管理者通知をスキップしました:", err);
     return;
   }
+
+  if (!webhookUrl) {
+    console.warn("DISCORD_WEBHOOK_URL が未設定のため管理者通知をスキップしました。");
+    return;
+  }
+
   try {
-    const res = await fetch(WEBHOOK_URL, {
+    const res = await fetch(webhookUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ content: message }),
@@ -58,43 +68,55 @@ function isNotificationEnabled(userData, settingKey) {
 // ============================================================================
 // 1. 管理者向け通知：新規ユーザー登録（users ドキュメント作成時）
 // ============================================================================
-exports.notifyNewUser = onDocumentCreated("users/{userId}", async (event) => {
-  const data = event.data?.data() || {};
-  const userId = event.params.userId;
-  const nickname = data.nickname || data.displayName || "未設定（匿名・初期状態）";
-  const slug = data.userSlug ? `@${data.userSlug}` : "未設定";
+exports.notifyNewUser = onDocumentCreated(
+  {
+    document: "users/{userId}",
+    secrets: [discordWebhookUrl],
+  },
+  async (event) => {
+    const data = event.data?.data() || {};
+    const userId = event.params.userId;
+    const nickname = data.nickname || data.displayName || "未設定（匿名・初期状態）";
+    const slug = data.userSlug ? `@${data.userSlug}` : "未設定";
 
-  const text = [
-    "👤 **新規ユーザーが登録されました！**",
-    `・表示名: ${nickname}`,
-    `・公開ID: ${slug}`,
-    `・UID: \`${userId}\``,
-  ].join("\n");
+    const text = [
+      "👤 **新規ユーザーが登録されました！**",
+      `・表示名: ${nickname}`,
+      `・公開ID: ${slug}`,
+      `・UID: \`${userId}\``,
+    ].join("\n");
 
-  await sendAdminNotification(text);
-});
+    await sendAdminNotification(text);
+  }
+);
 
 // ============================================================================
 // 2. 管理者向け通知：新規キット登録（garage_items ドキュメント作成時）
 // ============================================================================
-exports.notifyNewGarageItem = onDocumentCreated("garage_items/{itemId}", async (event) => {
-  const data = event.data?.data() || {};
-  const name = data.name || "名称未設定";
-  const grade = data.grade || "-";
-  const status = data.status || "積み";
-  const hasImage = data.imageUrl ? "あり（ギャラリー掲載対象）" : "なし";
-  const userId = data.userId || "不明";
+exports.notifyNewGarageItem = onDocumentCreated(
+  {
+    document: "garage_items/{itemId}",
+    secrets: [discordWebhookUrl],
+  },
+  async (event) => {
+    const data = event.data?.data() || {};
+    const name = data.name || "名称未設定";
+    const grade = data.grade || "-";
+    const status = data.status || "積み";
+    const hasImage = data.imageUrl ? "あり（ギャラリー掲載対象）" : "なし";
+    const userId = data.userId || "不明";
 
-  const text = [
-    "📦 **新しいキットが登録されました！**",
-    `・キット名: **${name}** (${grade})`,
-    `・ステータス: ${status}`,
-    `・写真: ${hasImage}`,
-    `・ユーザーUID: \`${userId}\``,
-  ].join("\n");
+    const text = [
+      "📦 **新しいキットが登録されました！**",
+      `・キット名: **${name}** (${grade})`,
+      `・ステータス: ${status}`,
+      `・写真: ${hasImage}`,
+      `・ユーザーUID: \`${userId}\``,
+    ].join("\n");
 
-  await sendAdminNotification(text);
-});
+    await sendAdminNotification(text);
+  }
+);
 
 // ============================================================================
 // 3. アプリ内通知：フォローされたとき
