@@ -1,7 +1,7 @@
 // app/admin/products/page.tsx
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { initializeApp, getApps } from 'firebase/app';
 import {
@@ -63,6 +63,8 @@ const GRADE_PRESETS = [
 
 const SCALE_PRESETS = ['1/144', '1/100', '1/60', '1/48', 'ノンスケール'];
 
+type FilterMode = 'all' | 'unedited' | 'noImage' | 'apiAuto';
+
 interface ProductItem {
   id: string;
   janCode: string;
@@ -71,7 +73,26 @@ interface ProductItem {
   scale: string;
   grade: string;
   imageUrl: string;
+  source?: string;
+  isEdited?: boolean;
+  editedAt?: any;
   updatedAt?: any;
+}
+
+/**
+ * 管理画面で未編集（要確認）の商品データかどうかを判定する
+ */
+function isUneditedProduct(item: ProductItem): boolean {
+  if (item.isEdited === true) return false;
+
+  const hasNoImage = !item.imageUrl || item.imageUrl.trim() === '';
+  const hasUncertainGrade = !item.grade || item.grade === 'その他';
+  const hasNoScale = !item.scale || item.scale.trim() === '';
+  const isFromApi = item.source === 'yahoo_api';
+  const hasNoName =
+    !item.name || item.name.trim() === '' || item.name === '商品名不明';
+
+  return hasNoImage || hasUncertainGrade || hasNoScale || isFromApi || hasNoName;
 }
 
 /**
@@ -160,6 +181,7 @@ export default function AdminProductsPage() {
 
   // UI・一覧状態
   const [isExisting, setIsExisting] = useState(false);
+  const [isCurrentEdited, setIsCurrentEdited] = useState(false);
   const [saving, setSaving] = useState(false);
   const [fetchingJan, setFetchingJan] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{
@@ -170,7 +192,7 @@ export default function AdminProductsPage() {
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [loadingList, setLoadingList] = useState(false);
   const [searchKeyword, setSearchKeyword] = useState('');
-  const [onlyNoImage, setOnlyNoImage] = useState(false);
+  const [filterMode, setFilterMode] = useState<FilterMode>('all');
 
   const isAuthorized =
     Boolean(user?.email) &&
@@ -190,7 +212,7 @@ export default function AdminProductsPage() {
   const fetchProductList = useCallback(async () => {
     setLoadingList(true);
     try {
-      const q = query(collection(db, 'products'), limit(300));
+      const q = query(collection(db, 'products'), limit(500));
       const snapshot = await getDocs(q);
       const list: ProductItem[] = snapshot.docs
         .map((d) => {
@@ -203,6 +225,9 @@ export default function AdminProductsPage() {
             scale: data.scale || '',
             grade: data.grade || '',
             imageUrl: data.imageUrl || '',
+            source: data.source || '',
+            isEdited: data.isEdited === true,
+            editedAt: data.editedAt,
             updatedAt: data.updatedAt,
           };
         })
@@ -248,6 +273,7 @@ export default function AdminProductsPage() {
     setResizedBlob(null);
     setPreviewUrl('');
     setIsExisting(false);
+    setIsCurrentEdited(false);
     setStatusMessage(null);
   };
 
@@ -270,6 +296,19 @@ export default function AdminProductsPage() {
 
       if (snap.exists()) {
         const data = snap.data();
+        const loadedItem: ProductItem = {
+          id: snap.id,
+          janCode: cleanJan,
+          name: data.name || '',
+          maker: data.maker || '',
+          scale: data.scale || '',
+          grade: data.grade || '',
+          imageUrl: data.imageUrl || '',
+          source: data.source || '',
+          isEdited: data.isEdited === true,
+        };
+        const unedited = isUneditedProduct(loadedItem);
+
         setJanCode(cleanJan);
         setName(data.name || '');
         setMaker(data.maker || 'BANDAI SPIRITS');
@@ -278,9 +317,12 @@ export default function AdminProductsPage() {
         setImageUrl(data.imageUrl || '');
         setPreviewUrl(data.imageUrl || '');
         setIsExisting(true);
+        setIsCurrentEdited(!unedited);
         setStatusMessage({
           type: 'info',
-          text: `登録済みデータ（JAN: ${cleanJan}）を読み込みました。`,
+          text: unedited
+            ? `未編集データ（JAN: ${cleanJan}）を読み込みました。内容を確認して保存すると「編集済み」になります。`
+            : `登録済みデータ（JAN: ${cleanJan}）を読み込みました。`,
         });
       } else {
         setJanCode(cleanJan);
@@ -291,6 +333,7 @@ export default function AdminProductsPage() {
         setImageUrl('');
         setPreviewUrl('');
         setIsExisting(false);
+        setIsCurrentEdited(false);
         setStatusMessage({
           type: 'info',
           text: `未登録のJANコード（${cleanJan}）です。新規登録できます。`,
@@ -367,6 +410,8 @@ export default function AdminProductsPage() {
         grade: grade.trim(),
         scale: scale.trim(),
         imageUrl: finalImageUrl,
+        isEdited: true,
+        editedAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
 
@@ -377,10 +422,11 @@ export default function AdminProductsPage() {
       setImageFile(null);
       setResizedBlob(null);
       setIsExisting(true);
+      setIsCurrentEdited(true);
 
       setStatusMessage({
         type: 'success',
-        text: `「${name.trim()}」（JAN: ${cleanJan}）を保存しました。`,
+        text: `「${name.trim()}」（JAN: ${cleanJan}）を編集済みとして保存しました。`,
       });
 
       await fetchProductList();
@@ -420,17 +466,36 @@ export default function AdminProductsPage() {
     }
   };
 
+  // フィルター別件数の集計
+  const filterCounts = useMemo(() => {
+    return {
+      all: products.length,
+      unedited: products.filter((item) => isUneditedProduct(item)).length,
+      noImage: products.filter((item) => !item.imageUrl || item.imageUrl.trim() === '').length,
+      apiAuto: products.filter((item) => item.source === 'yahoo_api' && !item.isEdited).length,
+    };
+  }, [products]);
+
   // 一覧のフィルタリング
-  const filteredProducts = products.filter((item) => {
-    if (onlyNoImage && item.imageUrl) return false;
-    if (!searchKeyword.trim()) return true;
-    const kw = searchKeyword.toLowerCase();
-    return (
-      item.name.toLowerCase().includes(kw) ||
-      item.janCode.includes(kw) ||
-      item.grade.toLowerCase().includes(kw)
-    );
-  });
+  const filteredProducts = useMemo(() => {
+    return products.filter((item) => {
+      if (filterMode === 'unedited' && !isUneditedProduct(item)) return false;
+      if (filterMode === 'noImage' && item.imageUrl && item.imageUrl.trim() !== '') {
+        return false;
+      }
+      if (filterMode === 'apiAuto' && !(item.source === 'yahoo_api' && !item.isEdited)) {
+        return false;
+      }
+
+      if (!searchKeyword.trim()) return true;
+      const kw = searchKeyword.toLowerCase();
+      return (
+        item.name.toLowerCase().includes(kw) ||
+        item.janCode.includes(kw) ||
+        item.grade.toLowerCase().includes(kw)
+      );
+    });
+  }, [products, filterMode, searchKeyword]);
 
   // ローディング画面
   if (authLoading) {
@@ -549,18 +614,31 @@ export default function AdminProductsPage() {
       <div className="max-w-6xl mx-auto px-4 pt-8 grid grid-cols-1 lg:grid-cols-12 gap-8">
         {/* --- 左カラム：登録・編集フォーム（7/12） --- */}
         <section className="lg:col-span-7 bg-[#1E293B] border border-white/10 rounded-2xl p-6 space-y-6 shadow-xl h-fit">
-          <div className="flex items-center justify-between border-b border-white/10 pb-4">
-            <h1 className="text-lg font-bold flex items-center gap-2">
-              {isExisting ? (
-                <span className="text-emerald-400">既存商品の編集・画像更新</span>
-              ) : (
-                <span className="text-amber-400">新規商品の登録</span>
+          <div className="flex items-center justify-between border-b border-white/10 pb-4 gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-lg font-bold">
+                {isExisting ? (
+                  <span className="text-emerald-400">既存商品の編集・画像更新</span>
+                ) : (
+                  <span className="text-amber-400">新規商品の登録</span>
+                )}
+              </h1>
+              {isExisting && (
+                <span
+                  className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                    isCurrentEdited
+                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+                      : 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                  }`}
+                >
+                  {isCurrentEdited ? '編集済み' : '未編集'}
+                </span>
               )}
-            </h1>
+            </div>
             <button
               type="button"
               onClick={resetForm}
-              className="text-xs text-gray-300 bg-white/5 hover:bg-white/10 px-3 py-1.5 rounded-lg transition cursor-pointer"
+              className="text-xs text-gray-300 bg-white/5 hover:bg-white/10 px-3 py-1.5 rounded-lg transition cursor-pointer flex-shrink-0"
             >
               フォームをクリア
             </button>
@@ -800,8 +878,8 @@ export default function AdminProductsPage() {
             </button>
           </div>
 
-          {/* 絞り込み検索 */}
-          <div className="space-y-2">
+          {/* 絞り込み検索＆抽出タブ */}
+          <div className="space-y-2.5">
             <input
               type="text"
               value={searchKeyword}
@@ -809,15 +887,67 @@ export default function AdminProductsPage() {
               placeholder="キット名・JAN・グレードで絞り込み..."
               className="w-full bg-[#0F172A] border border-white/15 rounded-xl px-3.5 py-2 text-xs focus:outline-none focus:border-amber-500"
             />
-            <label className="inline-flex items-center gap-2 text-xs text-gray-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={onlyNoImage}
-                onChange={(e) => setOnlyNoImage(e.target.checked)}
-                className="rounded accent-amber-500"
-              />
-              画像未設定の商品だけ表示する
-            </label>
+
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => setFilterMode('all')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                  filterMode === 'all'
+                    ? 'bg-amber-500 text-black font-bold'
+                    : 'bg-[#0F172A] text-gray-300 border border-white/10 hover:border-white/25'
+                }`}
+              >
+                すべて ({filterCounts.all})
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setFilterMode('unedited')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition cursor-pointer flex items-center gap-1 ${
+                  filterMode === 'unedited'
+                    ? 'bg-amber-500 text-black font-bold'
+                    : 'bg-[#0F172A] text-gray-300 border border-white/10 hover:border-white/25'
+                }`}
+              >
+                <span>未編集のみ</span>
+                <span
+                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                    filterMode === 'unedited'
+                      ? 'bg-black/20 text-black'
+                      : filterCounts.unedited > 0
+                      ? 'bg-amber-500/20 text-amber-400'
+                      : 'bg-white/10 text-gray-400'
+                  }`}
+                >
+                  {filterCounts.unedited}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setFilterMode('noImage')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                  filterMode === 'noImage'
+                    ? 'bg-amber-500 text-black font-bold'
+                    : 'bg-[#0F172A] text-gray-300 border border-white/10 hover:border-white/25'
+                }`}
+              >
+                画像なし ({filterCounts.noImage})
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setFilterMode('apiAuto')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                  filterMode === 'apiAuto'
+                    ? 'bg-amber-500 text-black font-bold'
+                    : 'bg-[#0F172A] text-gray-300 border border-white/10 hover:border-white/25'
+                }`}
+              >
+                API自動取得 ({filterCounts.apiAuto})
+              </button>
+            </div>
           </div>
 
           {/* 商品リスト */}
@@ -829,47 +959,55 @@ export default function AdminProductsPage() {
                 該当する商品はありません
               </p>
             ) : (
-              filteredProducts.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => handleLookupJan(item.janCode)}
-                  className={`w-full text-left p-2.5 rounded-xl border transition flex items-center gap-3 cursor-pointer ${
-                    janCode === item.janCode
-                      ? 'bg-amber-500/15 border-amber-500'
-                      : 'bg-[#0F172A]/80 border-white/5 hover:border-white/20'
-                  }`}
-                >
-                  <div className="w-12 h-12 rounded-lg bg-[#1E293B] border border-white/10 overflow-hidden flex-shrink-0 flex items-center justify-center">
-                    {item.imageUrl ? (
-                      <img
-                        src={item.imageUrl}
-                        alt={item.name}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <span className="text-[10px] text-red-400 font-bold">
-                        No Img
-                      </span>
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-grow">
-                    <div className="flex items-center gap-1.5">
-                      {item.grade && (
-                        <span className="text-[10px] font-bold text-amber-400">
-                          {item.grade}
+              filteredProducts.map((item) => {
+                const unedited = isUneditedProduct(item);
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleLookupJan(item.janCode)}
+                    className={`w-full text-left p-2.5 rounded-xl border transition flex items-center gap-3 cursor-pointer ${
+                      janCode === item.janCode
+                        ? 'bg-amber-500/15 border-amber-500'
+                        : 'bg-[#0F172A]/80 border-white/5 hover:border-white/20'
+                    }`}
+                  >
+                    <div className="w-12 h-12 rounded-lg bg-[#1E293B] border border-white/10 overflow-hidden flex-shrink-0 flex items-center justify-center">
+                      {item.imageUrl ? (
+                        <img
+                          src={item.imageUrl}
+                          alt={item.name}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <span className="text-[10px] text-red-400 font-bold">
+                          No Img
                         </span>
                       )}
-                      <span className="text-[10px] font-mono text-gray-400">
-                        {item.janCode}
-                      </span>
                     </div>
-                    <p className="text-xs font-semibold text-white truncate mt-0.5">
-                      {item.name || '（名称未設定）'}
-                    </p>
-                  </div>
-                </button>
-              ))
+                    <div className="min-w-0 flex-grow">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {item.grade && (
+                          <span className="text-[10px] font-bold text-amber-400">
+                            {item.grade}
+                          </span>
+                        )}
+                        <span className="text-[10px] font-mono text-gray-400">
+                          {item.janCode}
+                        </span>
+                        {unedited && (
+                          <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                            未編集
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs font-semibold text-white truncate mt-0.5">
+                        {item.name || '（名称未設定）'}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })
             )}
           </div>
         </section>
