@@ -426,6 +426,12 @@ export default function AdminModerationPage() {
                 >
                   商品マスタ管理
                 </Link>
+                <Link
+                  href="/admin/users"
+                  className="px-3 py-1.5 rounded-lg text-xs font-medium text-gray-300 hover:text-amber-400 hover:bg-white/5 transition"
+                  >
+                   ユーザー管理
+                </Link>
               </nav>
             )}
           </div>
