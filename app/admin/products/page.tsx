@@ -587,6 +587,12 @@ export default function AdminProductsPage() {
               <span className="px-3 py-1.5 rounded-lg text-xs font-bold bg-white/10 text-white">
                 商品マスタ管理
               </span>
+              <Link
+                href="/admin/users"
+                className="px-3 py-1.5 rounded-lg text-xs font-medium text-gray-300 hover:text-amber-400 hover:bg-white/5 transition"
+                >
+                ユーザー管理
+              </Link>
             </nav>
           </div>
 
