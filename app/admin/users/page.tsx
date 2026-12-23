@@ -725,12 +725,12 @@ export default function AdminUsersPage() {
                 {/* 公開ガレージ確認リンク */}
                 {selectedUser.userSlug && (
                   <a
-                    href={`/g/${selectedUser.userSlug}`}
+                    href={`/u/${encodeURIComponent(selectedUser.userSlug)}`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="block w-full text-center bg-white/5 hover:bg-white/10 border border-white/15 text-amber-400 text-xs font-bold py-2.5 rounded-xl transition"
                   >
-                    公開ガレージページを開く（/g/{selectedUser.userSlug}） &nearr;
+                    公開ガレージページを開く（/u/{selectedUser.userSlug}） ↗
                   </a>
                 )}
 
