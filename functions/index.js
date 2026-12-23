@@ -67,14 +67,60 @@ function isNotificationEnabled(userData, settingKey) {
   return settings[settingKey] !== false;
 }
 
-// 通販サイト特有の装飾文字（【送料無料】など）を除去してキット名を整形
-function cleanProductName(rawName) {
+// 除外ワード設定の簡易キャッシュ（60秒間保持してFirestore読み取り回数を節約）
+let excludeWordsCache = {
+  words: [],
+  fetchedAt: 0,
+};
+const EXCLUDE_WORDS_CACHE_TTL_MS = 60 * 1000;
+
+async function getExcludeWords() {
+  const now = Date.now();
+  if (now - excludeWordsCache.fetchedAt < EXCLUDE_WORDS_CACHE_TTL_MS) {
+    return excludeWordsCache.words;
+  }
+
+  try {
+    const snap = await db.collection("settings").doc("product_cleanup").get();
+    const rawWords = snap.exists ? snap.data()?.excludeWords : [];
+    const words = Array.isArray(rawWords)
+      ? rawWords.map((w) => String(w || "").trim()).filter(Boolean)
+      : [];
+    excludeWordsCache = { words, fetchedAt: now };
+    return words;
+  } catch (err) {
+    console.warn("除外ワード設定の取得に失敗しました:", err);
+    return excludeWordsCache.words;
+  }
+}
+
+function escapeRegExp(str) {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+// 登録済みの除外文字列＋通販サイト特有の装飾文字を除去してキット名を整形
+function cleanProductName(rawName, extraExcludeWords = []) {
   if (!rawName) return "";
-  return String(rawName)
+  let result = String(rawName);
+
+  // 1. 管理画面で登録した除外文字列を長い順に除去
+  const sortedWords = [...extraExcludeWords]
+    .map((w) => String(w || "").trim())
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length);
+
+  if (sortedWords.length > 0) {
+    const pattern = sortedWords.map(escapeRegExp).join("|");
+    result = result.replace(new RegExp(pattern, "gi"), " ");
+  }
+
+  // 2. 従来の汎用ノイズ除去＋空括弧・連続スペース整形
+  return result
     .replace(/【[^】]*】/g, " ")
     .replace(/［[^］]*］/g, " ")
     .replace(/\[[^\]]*\]/g, " ")
     .replace(/(送料無料|新品|未開封|未組立|プラモデル|ガンプラ|バンダイスピリッツ|BANDAI SPIRITS)/gi, " ")
+    .replace(/(『\s*』|\{\s*\}|【\s*】|\[\s*\]|［\s*］|\(\s*\)|（\s*）)/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -504,7 +550,8 @@ exports.searchProductByJan = onRequest(
         hits.find((h) => /ガンプラ|ガンダム|BANDAI|バンダイ|30MM|30MS/i.test(h.name || "")) ||
         hits[0];
 
-      const cleanedName = cleanProductName(bestHit.name) || bestHit.name || "";
+      const excludeWords = await getExcludeWords();
+      const cleanedName = cleanProductName(bestHit.name, excludeWords) || bestHit.name || "";
       const grade = detectGrade(cleanedName);
       const imageUrl = bestHit.image?.medium || bestHit.image?.small || "";
       const maker = bestHit.brand?.name || "BANDAI SPIRITS";
