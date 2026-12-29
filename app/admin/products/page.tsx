@@ -1,7 +1,7 @@
 // app/admin/products/page.tsx
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { initializeApp, getApps } from 'firebase/app';
 import {
@@ -21,9 +21,13 @@ import {
   collection,
   getDocs,
   limit,
+  orderBy,
   query,
   serverTimestamp,
+  startAfter,
   writeBatch,
+  QueryDocumentSnapshot,
+  DocumentData,
 } from 'firebase/firestore';
 import {
   getStorage,
@@ -47,6 +51,7 @@ const db = getFirestore(app);
 const storage = getStorage(app);
 
 const ADMIN_EMAIL = process.env.NEXT_PUBLIC_ADMIN_EMAIL || '';
+const PAGE_SIZE = 100;
 
 const GRADE_PRESETS = [
   'HG',
@@ -145,6 +150,23 @@ function isUneditedProduct(item: ProductItem): boolean {
   return hasNoImage || hasUncertainGrade || hasNoScale || isFromApi || hasNoName;
 }
 
+function mapProductDoc(d: QueryDocumentSnapshot<DocumentData>): ProductItem {
+  const data = d.data();
+  return {
+    id: d.id,
+    janCode: data.janCode || d.id,
+    name: data.name || '',
+    maker: data.maker || '',
+    scale: data.scale || '',
+    grade: data.grade || '',
+    imageUrl: data.imageUrl || '',
+    source: data.source || '',
+    isEdited: data.isEdited === true,
+    editedAt: data.editedAt,
+    updatedAt: data.updatedAt,
+  };
+}
+
 /**
  * ブラウザ標準の Canvas API で画像を長辺 maxSize 以下・JPEG 品質 quality にリサイズする
  */
@@ -240,6 +262,10 @@ export default function AdminProductsPage() {
 
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [loadingList, setLoadingList] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const lastDocRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
+
   const [searchKeyword, setSearchKeyword] = useState('');
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
 
@@ -273,39 +299,48 @@ export default function AdminProductsPage() {
     return () => unsubscribe();
   }, []);
 
-  // 商品一覧の取得
-  const fetchProductList = useCallback(async () => {
-    setLoadingList(true);
+  // 商品一覧の取得（100件ずつのカーソルページング）
+  const fetchProductList = useCallback(async (loadMore = false) => {
+    if (loadMore) {
+      if (!lastDocRef.current) return;
+      setLoadingMore(true);
+    } else {
+      setLoadingList(true);
+    }
+
     try {
-      const q = query(collection(db, 'products'), limit(500));
+      const baseCol = collection(db, 'products');
+      const q =
+        loadMore && lastDocRef.current
+          ? query(
+              baseCol,
+              orderBy('updatedAt', 'desc'),
+              startAfter(lastDocRef.current),
+              limit(PAGE_SIZE)
+            )
+          : query(baseCol, orderBy('updatedAt', 'desc'), limit(PAGE_SIZE));
+
       const snapshot = await getDocs(q);
-      const list: ProductItem[] = snapshot.docs
-        .map((d) => {
-          const data = d.data();
-          return {
-            id: d.id,
-            janCode: data.janCode || d.id,
-            name: data.name || '',
-            maker: data.maker || '',
-            scale: data.scale || '',
-            grade: data.grade || '',
-            imageUrl: data.imageUrl || '',
-            source: data.source || '',
-            isEdited: data.isEdited === true,
-            editedAt: data.editedAt,
-            updatedAt: data.updatedAt,
-          };
-        })
-        .sort((a, b) => {
-          const timeA = a.updatedAt?.toMillis?.() ?? 0;
-          const timeB = b.updatedAt?.toMillis?.() ?? 0;
-          return timeB - timeA;
+      const fetched = snapshot.docs.map(mapProductDoc);
+
+      lastDocRef.current =
+        snapshot.docs.length > 0 ? snapshot.docs[snapshot.docs.length - 1] : null;
+      setHasMore(snapshot.docs.length === PAGE_SIZE);
+
+      if (loadMore) {
+        setProducts((prev) => {
+          const existingIds = new Set(prev.map((item) => item.id));
+          const appended = fetched.filter((item) => !existingIds.has(item.id));
+          return [...prev, ...appended];
         });
-      setProducts(list);
+      } else {
+        setProducts(fetched);
+      }
     } catch (err) {
       console.error('Failed to fetch products:', err);
     } finally {
       setLoadingList(false);
+      setLoadingMore(false);
     }
   }, []);
 
@@ -334,7 +369,9 @@ export default function AdminProductsPage() {
 
   useEffect(() => {
     if (isAuthorized) {
-      fetchProductList();
+      lastDocRef.current = null;
+      setHasMore(false);
+      fetchProductList(false);
       fetchExcludeWords();
     }
   }, [isAuthorized, fetchProductList, fetchExcludeWords]);
@@ -520,7 +557,9 @@ export default function AdminProductsPage() {
         type: 'success',
         text: `既存商品 ${count} 件の商品名から除外文字列を削除しました。`,
       });
-      await fetchProductList();
+      lastDocRef.current = null;
+      setHasMore(false);
+      await fetchProductList(false);
     } catch (err: any) {
       console.error('Failed to execute bulk cleanup:', err);
       setExcludeMessage({
@@ -724,7 +763,9 @@ export default function AdminProductsPage() {
         text: `「${name.trim()}」（JAN: ${cleanJan}）を編集済みとして保存しました。`,
       });
 
-      await fetchProductList();
+      lastDocRef.current = null;
+      setHasMore(false);
+      await fetchProductList(false);
     } catch (err: any) {
       console.error('Save error:', err);
       setStatusMessage({
@@ -752,7 +793,9 @@ export default function AdminProductsPage() {
         type: 'info',
         text: `JAN: ${cleanJan} を削除しました。`,
       });
-      await fetchProductList();
+      lastDocRef.current = null;
+      setHasMore(false);
+      await fetchProductList(false);
     } catch (err) {
       console.error(err);
       setStatusMessage({ type: 'error', text: '削除に失敗しました。' });
@@ -761,7 +804,7 @@ export default function AdminProductsPage() {
     }
   };
 
-  // フィルター別件数の集計
+  // フィルター別件数の集計（読み込み済み分）
   const filterCounts = useMemo(() => {
     return {
       all: products.length,
@@ -1431,14 +1474,19 @@ export default function AdminProductsPage() {
 
           {/* 右カラム：登録済み商品マスタ一覧（5/12） */}
           <section className="lg:col-span-5 bg-[#1E293B] border border-white/10 rounded-2xl p-6 space-y-4 shadow-xl h-fit">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-bold text-white">
-                登録済み商品DB（{filteredProducts.length}件）
+                登録済み商品DB（表示 {filteredProducts.length} / 読込 {products.length}件
+                {hasMore ? '+' : ''}）
               </h2>
               <button
                 type="button"
-                onClick={fetchProductList}
-                className="text-xs text-amber-400 hover:underline cursor-pointer"
+                onClick={() => {
+                  lastDocRef.current = null;
+                  setHasMore(false);
+                  fetchProductList(false);
+                }}
+                className="text-xs text-amber-400 hover:underline cursor-pointer flex-shrink-0"
               >
                 再読込
               </button>
@@ -1574,6 +1622,17 @@ export default function AdminProductsPage() {
                     </button>
                   );
                 })
+              )}
+
+              {hasMore && (
+                <button
+                  type="button"
+                  onClick={() => fetchProductList(true)}
+                  disabled={loadingMore}
+                  className="w-full mt-2 py-2.5 px-4 rounded-xl bg-white/5 hover:bg-white/10 disabled:opacity-50 border border-white/15 text-xs font-bold text-amber-400 transition cursor-pointer"
+                >
+                  {loadingMore ? '読み込み中...' : `さらに${PAGE_SIZE}件読み込む`}
+                </button>
               )}
             </div>
           </section>
